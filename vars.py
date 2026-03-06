@@ -5,7 +5,7 @@ from os import environ
 
 API_ID = int(environ.get("API_ID", "22114233"))
 API_HASH = environ.get("API_HASH", "d7abcec5c967414fadb1d438fa05ebea")
-BOT_TOKEN = environ.get("BOT_TOKEN", "7959661650:AAGkbyvWE1bQQZd-_PBzrV1Sk8s2YFWSkXw")
+BOT_TOKEN = environ.get("BOT_TOKEN", "8665489248:AAE-DZnHPVpuRjbWaFFmS0f9iXG34Tvpork")
 
 OWNER = int(environ.get("OWNER", "1403488629"))
 CREDIT = environ.get("CREDIT", "𓊈『ƬG』Ꭺ ຮ Ꮒ υ ࿐𓊉")
@@ -20,6 +20,7 @@ if int(OWNER) not in AUTH_USERS:
   
 #WEBHOOK = True  # Don't change this
 #PORT = int(os.environ.get("PORT", 8080))  # Default to 8000 if not set
+
 
 
 
