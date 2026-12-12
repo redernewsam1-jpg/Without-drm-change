@@ -16,70 +16,95 @@ from utils import progress_bar
 from pyrogram import Client, filters
 from pyrogram.types import Message
 from io import BytesIO
-from pathlib import Path  
+from pathlib import Path
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import unpad
 from base64 import b64decode
 
+failed_counter = 0
+
+
 def duration(filename):
-    result = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
-                             "format=duration", "-of",
-                             "default=noprint_wrappers=1:nokey=1", filename],
+    result = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            filename,
+        ],
         stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT)
-    try:
-        return float(result.stdout)
-    except (ValueError, TypeError):
-        return 0.0
+        stderr=subprocess.STDOUT,
+    )
+    return float(result.stdout)
+
 
 def get_mps_and_keys(api_url):
-    response = requests.get(api_url)
-    response_json = response.json()
-    mpd = response_json.get('MPD')
-    keys = response_json.get('KEYS')
-    return mpd, keys
-   
+    try:
+        response = requests.get(api_url, timeout=25)
+        raw_text = response.text.strip()
+        if response.status_code != 200 or not raw_text.startswith("{"):
+            logging.error(
+                f"DRM API Error ({response.status_code}) for {api_url}: {raw_text[:200]}"
+            )
+            return None, None
+        response_json = response.json()
+        mpd = response_json.get("MPD")
+        keys = response_json.get("KEYS")
+        return mpd, keys
+    except Exception as e:
+        logging.error(f"get_mps_and_keys failed for {api_url}: {e}")
+        return None, None
+
+
 def exec(cmd):
-        process = subprocess.run(cmd, stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-        output = process.stdout.decode()
-        print(output)
-        return output
-        #err = process.stdout.decode()
+    process = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    output = process.stdout.decode()
+    print(output)
+    return output
+
+
 def pull_run(work, cmds):
     with concurrent.futures.ThreadPoolExecutor(max_workers=work) as executor:
         print("Waiting for tasks to complete")
-        fut = executor.map(exec,cmds)
-async def aio(url,name):
-    k = f'{name}.pdf'
+        fut = executor.map(exec, cmds)
+
+
+async def aio(url, name):
+    k = f"{name}.pdf"
     async with aiohttp.ClientSession() as session:
         async with session.get(url) as resp:
             if resp.status == 200:
-                f = await aiofiles.open(k, mode='wb')
+                f = await aiofiles.open(k, mode="wb")
                 await f.write(await resp.read())
                 await f.close()
     return k
 
 
-async def download(url,name):
-    ka = f'{name}.pdf'
+async def download(url, name):
+    ka = f"{name}.pdf"
     async with aiohttp.ClientSession() as session:
         async with session.get(url) as resp:
             if resp.status == 200:
-                f = await aiofiles.open(ka, mode='wb')
+                f = await aiofiles.open(ka, mode="wb")
                 await f.write(await resp.read())
                 await f.close()
     return ka
+
 
 async def pdf_download(url, file_name, chunk_size=1024 * 10):
     if os.path.exists(file_name):
         os.remove(file_name)
     r = requests.get(url, allow_redirects=True, stream=True)
-    with open(file_name, 'wb') as fd:
+    with open(file_name, "wb") as fd:
         for chunk in r.iter_content(chunk_size=chunk_size):
             if chunk:
                 fd.write(chunk)
-    return file_name   
-   
+    return file_name
+
 
 def parse_vid_info(info):
     info = info.strip()
@@ -88,16 +113,16 @@ def parse_vid_info(info):
     temp = []
     for i in info:
         i = str(i)
-        if "[" not in i and '---' not in i:
+        if "[" not in i and "---" not in i:
             while "  " in i:
                 i = i.replace("  ", " ")
             i.strip()
-            i = i.split("|")[0].split(" ",2)
+            i = i.split("|")[0].split(" ", 2)
             try:
                 if "RESOLUTION" not in i[2] and i[2] not in temp and "audio" not in i[2]:
                     temp.append(i[2])
                     new_info.append((i[0], i[2]))
-            except:
+            except Exception:
                 pass
     return new_info
 
@@ -109,27 +134,23 @@ def vid_info(info):
     temp = []
     for i in info:
         i = str(i)
-        if "[" not in i and '---' not in i:
+        if "[" not in i and "---" not in i:
             while "  " in i:
                 i = i.replace("  ", " ")
             i.strip()
-            i = i.split("|")[0].split(" ",3)
+            i = i.split("|")[0].split(" ", 3)
             try:
                 if "RESOLUTION" not in i[2] and i[2] not in temp and "audio" not in i[2]:
                     temp.append(i[2])
-                    
-                    # temp.update(f'{i[2]}')
-                    # new_info.append((i[2], i[0]))
-                    #  mp4,mkv etc ==== f"({i[1]})" 
-                    
-                    new_info.update({f'{i[2]}':f'{i[0]}'})
-
-            except:
+                    new_info.update({f"{i[2]}": f"{i[0]}"})
+            except Exception:
                 pass
     return new_info
 
 
-async def decrypt_and_merge_video(mpd_url, keys_string, output_path, output_name, quality="720"):
+async def decrypt_and_merge_video(
+    mpd_url, keys_string, output_path, output_name, quality="720"
+):
     try:
         output_path = Path(output_path)
         output_path.mkdir(parents=True, exist_ok=True)
@@ -137,7 +158,7 @@ async def decrypt_and_merge_video(mpd_url, keys_string, output_path, output_name
         cmd1 = f'yt-dlp -f "bv[height<={quality}]+ba/b" -o "{output_path}/file.%(ext)s" --allow-unplayable-format --no-check-certificate --external-downloader aria2c "{mpd_url}"'
         print(f"Running command: {cmd1}")
         os.system(cmd1)
-        
+
         avDir = list(output_path.iterdir())
         print(f"Downloaded files: {avDir}")
         print("Decrypting")
@@ -171,7 +192,7 @@ async def decrypt_and_merge_video(mpd_url, keys_string, output_path, output_name
             (output_path / "video.mp4").unlink()
         if (output_path / "audio.m4a").exists():
             (output_path / "audio.m4a").unlink()
-        
+
         filename = output_path / f"{output_name}.mp4"
 
         if not filename.exists():
@@ -187,29 +208,28 @@ async def decrypt_and_merge_video(mpd_url, keys_string, output_path, output_name
         print(f"Error during decryption and merging: {str(e)}")
         raise
 
+
 async def run(cmd):
     proc = await asyncio.create_subprocess_shell(
-        cmd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE)
+        cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
 
     stdout, stderr = await proc.communicate()
 
-    print(f'[{cmd!r} exited with {proc.returncode}]')
+    print(f"[{cmd!r} exited with {proc.returncode}]")
     if proc.returncode == 1:
         return False
     if stdout:
-        return f'[stdout]\n{stdout.decode()}'
+        return f"[stdout]\n{stdout.decode()}"
     if stderr:
-        return f'[stderr]\n{stderr.decode()}'
+        return f"[stderr]\n{stderr.decode()}"
 
-    
 
-def old_download(url, file_name, chunk_size = 1024 * 10):
+def old_download(url, file_name, chunk_size=1024 * 10):
     if os.path.exists(file_name):
         os.remove(file_name)
     r = requests.get(url, allow_redirects=True, stream=True)
-    with open(file_name, 'wb') as fd:
+    with open(file_name, "wb") as fd:
         for chunk in r.iter_content(chunk_size=chunk_size):
             if chunk:
                 fd.write(chunk)
@@ -217,8 +237,8 @@ def old_download(url, file_name, chunk_size = 1024 * 10):
 
 
 def human_readable_size(size, decimal_places=2):
-    for unit in ['B', 'KB', 'MB', 'GB', 'TB', 'PB']:
-        if size < 1024.0 or unit == 'PB':
+    for unit in ["B", "KB", "MB", "GB", "TB", "PB"]:
+        if size < 1024.0 or unit == "PB":
             break
         size /= 1024.0
     return f"{size:.{decimal_places}f} {unit}"
@@ -231,7 +251,7 @@ def time_name():
     return f"{date} {current_time}.mp4"
 
 
-async def download_video(url,cmd, name):
+async def download_video(url, cmd, name):
     download_cmd = f'{cmd} -R 25 --fragment-retries 25 --external-downloader aria2c --downloader-args "aria2c: -x 16 -j 32"'
     global failed_counter
     print(download_cmd)
@@ -256,56 +276,69 @@ async def download_video(url,cmd, name):
             return f"{name}.mp4.webm"
 
         return name
-    except FileNotFoundError as exc:
-        return os.path.isfile.splitext[0] + "." + "mp4"
+    except FileNotFoundError:
+        return name + ".mp4"
 
 
 async def send_doc(bot: Client, m: Message, cc, ka, cc1, prog, count, name, channel_id):
-    reply = await bot.send_message(channel_id, f"Downloading pdf:\n<pre><code>{name}</code></pre>")
+    reply = await bot.send_message(
+        channel_id, f"Downloading pdf:\n<pre><code>{name}</code></pre>"
+    )
     time.sleep(1)
-    start_time = time.time()
     await bot.send_document(ka, caption=cc1)
-    count+=1
-    await reply.delete (True)
+    count += 1
+    await reply.delete(True)
     time.sleep(1)
     os.remove(ka)
-    time.sleep(3) 
+    time.sleep(3)
 
 
-def decrypt_file(file_path, key):  
-    if not os.path.exists(file_path): 
-        return False  
+def decrypt_file(file_path, key):
+    if not os.path.exists(file_path):
+        return False
 
-    with open(file_path, "r+b") as f:  
-        num_bytes = min(28, os.path.getsize(file_path))  
-        with mmap.mmap(f.fileno(), length=num_bytes, access=mmap.ACCESS_WRITE) as mmapped_file:  
-            for i in range(num_bytes):  
-                mmapped_file[i] ^= ord(key[i]) if i < len(key) else i 
-    return True  
+    with open(file_path, "r+b") as f:
+        num_bytes = min(28, os.path.getsize(file_path))
+        with mmap.mmap(
+            f.fileno(), length=num_bytes, access=mmap.ACCESS_WRITE
+        ) as mmapped_file:
+            for i in range(num_bytes):
+                mmapped_file[i] ^= ord(key[i]) if i < len(key) else i
+    return True
 
-async def download_and_decrypt_video(url, cmd, name, key):  
-    video_path = await download_video(url, cmd, name)  
-    
-    if video_path:  
-        decrypted = decrypt_file(video_path, key)  
-        if decrypted:  
-            print(f"File {video_path} decrypted successfully.")  
-            return video_path  
-        else:  
-            print(f"Failed to decrypt {video_path}.")  
-            return None  
 
-async def send_vid(bot: Client, m: Message, cc, filename, vidwatermark, thumb, name, prog, channel_id):
-    subprocess.run(f'ffmpeg -i "{filename}" -ss 00:00:10 -vframes 1 "{filename}.jpg"', shell=True)
-    await prog.delete (True)
-    reply1 = await bot.send_message(channel_id, f"**📩 Uploading Video 📩:-**\n<blockquote>**{name}**</blockquote>")
-    reply = await m.reply_text(f"**Generate Thumbnail:**\n<blockquote>**{name}**</blockquote>")
+async def download_and_decrypt_video(url, cmd, name, key):
+    video_path = await download_video(url, cmd, name)
+
+    if video_path:
+        decrypted = decrypt_file(video_path, key)
+        if decrypted:
+            print(f"File {video_path} decrypted successfully.")
+            return video_path
+        else:
+            print(f"Failed to decrypt {video_path}.")
+            return None
+
+
+async def send_vid(
+    bot: Client, m: Message, cc, filename, vidwatermark, thumb, name, prog, channel_id
+):
+    subprocess.run(
+        f'ffmpeg -i "{filename}" -ss 00:00:10 -vframes 1 "{filename}.jpg"', shell=True
+    )
+    await prog.delete(True)
+    reply1 = await bot.send_message(
+        channel_id, f"**📩 Uploading Video 📩:-**\n<blockquote>**{name}**</blockquote>"
+    )
+    reply = await m.reply_text(
+        f"**Generate Thumbnail:**\n<blockquote>**{name}**</blockquote>"
+    )
     try:
         if thumb == "/d":
             thumbnail = f"{filename}.jpg"
         else:
-            thumbnail = thumb  
-        
+            thumbnail = thumb
+
         if vidwatermark == "/d":
             w_filename = f"{filename}"
         else:
@@ -313,9 +346,9 @@ async def send_vid(bot: Client, m: Message, cc, filename, vidwatermark, thumb, n
             font_path = "vidwater.ttf"
             subprocess.run(
                 f'ffmpeg -i "{filename}" -vf "drawtext=fontfile={font_path}:text=\'{vidwatermark}\':fontcolor=white@0.3:fontsize=h/6:x=(w-text_w)/2:y=(h-text_h)/2" -codec:a copy "{w_filename}"',
-                shell=True
+                shell=True,
             )
-            
+
     except Exception as e:
         await m.reply_text(str(e))
 
@@ -323,10 +356,28 @@ async def send_vid(bot: Client, m: Message, cc, filename, vidwatermark, thumb, n
     start_time = time.time()
 
     try:
-        await bot.send_video(channel_id, w_filename, caption=cc, supports_streaming=True, height=720, width=1280, thumb=thumbnail, duration=dur, progress=progress_bar, progress_args=(reply, start_time))
+        await bot.send_video(
+            channel_id,
+            w_filename,
+            caption=cc,
+            supports_streaming=True,
+            height=720,
+            width=1280,
+            thumb=thumbnail,
+            duration=dur,
+            progress=progress_bar,
+            progress_args=(reply, start_time),
+        )
     except Exception:
-        await bot.send_document(channel_id, w_filename, caption=cc, progress=progress_bar, progress_args=(reply, start_time))
+        await bot.send_document(
+            channel_id,
+            w_filename,
+            caption=cc,
+            progress=progress_bar,
+            progress_args=(reply, start_time),
+        )
     os.remove(w_filename)
     await reply.delete(True)
     await reply1.delete(True)
-    os.remove(f"{filename}.jpg")
+    if os.path.exists(f"{filename}.jpg"):
+        os.remove(f"{filename}.jpg")
