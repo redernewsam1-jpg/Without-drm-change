@@ -5,7 +5,7 @@ from os import environ
 
 API_ID = int(environ.get("API_ID", "22114233"))
 API_HASH = environ.get("API_HASH", "d7abcec5c967414fadb1d438fa05ebea")
-BOT_TOKEN = environ.get("BOT_TOKEN", "8665489248:AAE-DZnHPVpuRjbWaFFmS0f9iXG34Tvpork")
+BOT_TOKEN = environ.get("BOT_TOKEN", "9179895772:AAEUCAngzztOp8DeeBOVkGAGspJlRJ8Ad-I")
 
 OWNER = int(environ.get("OWNER", "1403488629"))
 CREDIT = environ.get("CREDIT", "𓊈『ƬG』Ꭺ ຮ Ꮒ υ ࿐𓊉")
